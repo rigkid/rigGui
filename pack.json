@@ -1,0 +1,13 @@
+{
+  "name": "rigGui",
+  "url": "https://github.com/rigkid/rigGui.git",
+  "ref": "main",
+  "version": "0.1.0",
+  "author": "Rigkid",
+  "license": "MIT Rigkid Contributors",
+  "description": "Toolkit-free RigKit GUI shell: commands, active document context, panel IDs, workspaces, file dialogs, and opt-in LayerModel.",
+  "dependencies": [],
+  "include_paths": [
+    "src"
+  ]
+}
