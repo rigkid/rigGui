@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace rigkit {
@@ -16,6 +17,48 @@ using project::entityIdFromString;
 using project::EntityIdMap;
 using project::entityIdString;
 using project::ordered_json;
+
+/// Symbolic Contract document ids staged by deserialize until every entity
+/// exists. Lives on the registry context so two documents never share it.
+struct PendingUiRefs {
+	struct GroupRefs {
+		std::string panel;
+		std::string parent;
+	};
+	struct ControlRefs {
+		std::string panel;
+		std::string group;
+		std::string target;
+	};
+	struct ActionRefs {
+		std::string panel;
+		std::string group;
+	};
+	std::unordered_map<entt::entity, GroupRefs> groups;
+	std::unordered_map<entt::entity, ControlRefs> controls;
+	std::unordered_map<entt::entity, ActionRefs> actions;
+};
+
+PendingUiRefs& pendingUiRefs(entt::registry& reg) {
+	return reg.ctx().emplace<PendingUiRefs>();
+}
+
+void readUiEntityRef(const ordered_json& j, const char* key, uint32_t& numericOut,
+					 std::string& pendingOut) {
+	if (!j.contains(key) || !j[key].is_string()) {
+		return;
+	}
+	const auto id = j[key].get<std::string>();
+	if (id.empty()) {
+		return;
+	}
+	const entt::entity parsed = entityIdFromString(id);
+	if (parsed != entt::null) {
+		numericOut = static_cast<uint32_t>(parsed);
+	} else {
+		pendingOut = id;
+	}
+}
 
 template <typename T>
 T readUiToken(const ordered_json& j, const char* key, T fallback,
@@ -79,11 +122,11 @@ bool serializeUiGroup(entt::registry& reg, entt::entity e, ordered_json& j) {
 
 bool deserializeUiGroup(entt::registry& reg, entt::entity e, const ordered_json& j) {
 	ecs::CUiGroup g;
-	if (j.contains("panel") && j["panel"].is_string()) {
-		g.panel = static_cast<uint32_t>(entityIdFromString(j["panel"].get<std::string>()));
-	}
-	if (j.contains("parent") && j["parent"].is_string()) {
-		g.parent = static_cast<uint32_t>(entityIdFromString(j["parent"].get<std::string>()));
+	PendingUiRefs::GroupRefs pending;
+	readUiEntityRef(j, "panel", g.panel, pending.panel);
+	readUiEntityRef(j, "parent", g.parent, pending.parent);
+	if (!pending.panel.empty() || !pending.parent.empty()) {
+		pendingUiRefs(reg).groups[e] = std::move(pending);
 	}
 	g.order = j.value("order", g.order);
 	g.orientation = readUiToken(j, "orientation", g.orientation, ecs::uiOrientFromToken);
@@ -127,14 +170,12 @@ bool serializeUiControl(entt::registry& reg, entt::entity e, ordered_json& j) {
 
 bool deserializeUiControl(entt::registry& reg, entt::entity e, const ordered_json& j) {
 	ecs::CUiControl c;
-	if (j.contains("panel") && j["panel"].is_string()) {
-		c.panel = static_cast<uint32_t>(entityIdFromString(j["panel"].get<std::string>()));
-	}
-	if (j.contains("group") && j["group"].is_string()) {
-		c.group = static_cast<uint32_t>(entityIdFromString(j["group"].get<std::string>()));
-	}
-	if (j.contains("target") && j["target"].is_string()) {
-		c.target = static_cast<uint32_t>(entityIdFromString(j["target"].get<std::string>()));
+	PendingUiRefs::ControlRefs pending;
+	readUiEntityRef(j, "panel", c.panel, pending.panel);
+	readUiEntityRef(j, "group", c.group, pending.group);
+	readUiEntityRef(j, "target", c.target, pending.target);
+	if (!pending.panel.empty() || !pending.group.empty() || !pending.target.empty()) {
+		pendingUiRefs(reg).controls[e] = std::move(pending);
 	}
 	c.order = j.value("order", c.order);
 	c.propertyKey = j.value("propertyKey", c.propertyKey);
@@ -146,7 +187,11 @@ bool deserializeUiControl(entt::registry& reg, entt::entity e, const ordered_jso
 	c.max = j.value("max", c.max);
 	c.step = j.value("step", c.step);
 	if (j.contains("options") && j["options"].is_array()) {
-		c.options = j["options"].get<std::vector<std::string>>();
+		for (const auto& opt : j["options"]) {
+			if (opt.is_string()) {
+				c.options.push_back(opt.get<std::string>());
+			}
+		}
 	}
 	reg.emplace_or_replace<ecs::CUiControl>(e, std::move(c));
 	return true;
@@ -169,11 +214,11 @@ bool serializeUiAction(entt::registry& reg, entt::entity e, ordered_json& j) {
 
 bool deserializeUiAction(entt::registry& reg, entt::entity e, const ordered_json& j) {
 	ecs::CUiAction a;
-	if (j.contains("panel") && j["panel"].is_string()) {
-		a.panel = static_cast<uint32_t>(entityIdFromString(j["panel"].get<std::string>()));
-	}
-	if (j.contains("group") && j["group"].is_string()) {
-		a.group = static_cast<uint32_t>(entityIdFromString(j["group"].get<std::string>()));
+	PendingUiRefs::ActionRefs pending;
+	readUiEntityRef(j, "panel", a.panel, pending.panel);
+	readUiEntityRef(j, "group", a.group, pending.group);
+	if (!pending.panel.empty() || !pending.group.empty()) {
+		pendingUiRefs(reg).actions[e] = std::move(pending);
 	}
 	a.order = j.value("order", a.order);
 	a.actionId = j.value("actionId", a.actionId);
@@ -208,6 +253,52 @@ void remapUiRefs(entt::registry& reg, const EntityIdMap& idMap) {
 	}
 }
 
+void resolveUiRefs(entt::registry& reg,
+				   const std::unordered_map<std::string, entt::entity>& entityByDocumentId) {
+	auto resolve = [&](const std::string& id, uint32_t& dst) {
+		if (id.empty()) {
+			return;
+		}
+		const auto found = entityByDocumentId.find(id);
+		dst = (found != entityByDocumentId.end())
+				  ? static_cast<uint32_t>(entt::to_integral(found->second))
+				  : 0;
+	};
+	auto& pending = pendingUiRefs(reg);
+	for (auto it = pending.groups.begin(); it != pending.groups.end();) {
+		if (reg.valid(it->first) && reg.all_of<ecs::CUiGroup>(it->first)) {
+			auto& g = reg.get<ecs::CUiGroup>(it->first);
+			resolve(it->second.panel, g.panel);
+			resolve(it->second.parent, g.parent);
+		}
+		it = pending.groups.erase(it);
+	}
+	for (auto it = pending.controls.begin(); it != pending.controls.end();) {
+		if (reg.valid(it->first) && reg.all_of<ecs::CUiControl>(it->first)) {
+			auto& c = reg.get<ecs::CUiControl>(it->first);
+			resolve(it->second.panel, c.panel);
+			resolve(it->second.group, c.group);
+			resolve(it->second.target, c.target);
+		}
+		it = pending.controls.erase(it);
+	}
+	for (auto it = pending.actions.begin(); it != pending.actions.end();) {
+		if (reg.valid(it->first) && reg.all_of<ecs::CUiAction>(it->first)) {
+			auto& a = reg.get<ecs::CUiAction>(it->first);
+			resolve(it->second.panel, a.panel);
+			resolve(it->second.group, a.group);
+		}
+		it = pending.actions.erase(it);
+	}
+}
+
+void clearPendingUiRefs(entt::registry& reg) {
+	auto& pending = pendingUiRefs(reg);
+	pending.groups.clear();
+	pending.controls.clear();
+	pending.actions.clear();
+}
+
 } // namespace
 
 void registerUiSerializers(project::ComponentSerializerRegistry& registry) {
@@ -216,7 +307,8 @@ void registerUiSerializers(project::ComponentSerializerRegistry& registry) {
 	addSerializer<ecs::CUiPanel>(registry, "UiPanel", "rig.ui.panel", serializeUiPanel,
 								 deserializeUiPanel);
 	addSerializer<ecs::CUiGroup>(registry, "UiGroup", "rig.ui.group", serializeUiGroup,
-								 deserializeUiGroup, remapUiRefs);
+								 deserializeUiGroup, remapUiRefs, {}, resolveUiRefs,
+								 clearPendingUiRefs);
 	addSerializer<ecs::CUiControl>(registry, "UiControl", "rig.ui.control", serializeUiControl,
 								   deserializeUiControl);
 	addSerializer<ecs::CUiAction>(registry, "UiAction", "rig.ui.action", serializeUiAction,

@@ -14,10 +14,11 @@ namespace gui {
 
 /**
  * @brief File the `rig.ui.*` codecs on a document registry.
- * @details Call from `rigGui::setup` with `ecs->serializers()`. Covers
- * `CUiPanel`, `CUiGroup`, `CUiControl`, and `CUiAction`; stored panel / group /
- * target handles are rewritten after load by the group codec's remap. It does
- * not register the components and does not draw anything.
+ * @details Call from `rigGui::setup` (or `rigImGui::setup`) with `ecs->serializers()`.
+ * Covers `CUiPanel`, `CUiGroup`, `CUiControl`, and `CUiAction`; stored numeric
+ * `eN` handles are remapped after `.rig` load and symbolic Contract document ids
+ * resolve after Contract import via the group codec's hooks. It does not register
+ * the components and does not draw anything.
  */
 void registerUiSerializers(project::ComponentSerializerRegistry& registry);
 
