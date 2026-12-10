@@ -6,7 +6,13 @@
   "author": "Rigkid",
   "license": "MIT Rigkid Contributors",
   "description": "Toolkit-free RigKit GUI shell: commands, active document context, panel IDs, workspaces, file dialogs, and opt-in LayerModel.",
-  "dependencies": [],
+  "dependencies": [
+    {
+      "name": "rigComponent",
+      "url": "https://github.com/rigkid/rigComponent.git",
+      "ref": "main"
+    }
+  ],
   "include_paths": [
     "src"
   ]

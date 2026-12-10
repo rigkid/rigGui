@@ -3,6 +3,8 @@
 #include "core/RigKitEngine.h"
 #include "core/pack/MPack.h"
 #include "core/pack/PackRegistry.h"
+#include "ecs/MEcs.h"
+#include "UiSerializers.h"
 
 #include <mutex>
 #include <unordered_map>
@@ -39,6 +41,16 @@ bool rigGui::init() {
 		slot = m_shell;
 	}
 	return true;
+}
+
+void rigGui::setup() {
+	auto* engine = getEngine();
+	if (!engine) {
+		return;
+	}
+	if (auto* ecsManager = engine->getECSManager()) {
+		gui::registerUiSerializers(ecsManager->serializers());
+	}
 }
 
 void rigGui::cleanup() {

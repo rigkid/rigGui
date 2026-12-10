@@ -21,7 +21,8 @@ class rigGui : public IPack {
   public:
 	rigGui();
 	bool init() override;
-	void setup() override {}
+	/// Files the `rig.ui.*` `.rig` codecs on `MEcs::serializers()`.
+	void setup() override;
 	void update(float /*dt*/) override {}
 	void draw() override {}
 	void cleanup() override;
