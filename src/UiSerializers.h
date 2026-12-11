@@ -2,7 +2,7 @@
 
 /**
  * @file
- * @brief `.rig` codecs for the `rig.ui.*` PODs in **rigComponent**.
+ * @brief `.rig` codecs for the @c rig.ui\.* PODs in **rigComponent**.
  */
 
 namespace rigkit {
@@ -13,7 +13,7 @@ class ComponentSerializerRegistry;
 namespace gui {
 
 /**
- * @brief File the `rig.ui.*` codecs on a document registry.
+ * @brief File the @c rig.ui\.* codecs on a document registry.
  * @details Call from `rigGui::setup` (or `rigImGui::setup`) with `ecs->serializers()`.
  * Covers `CUiPanel`, `CUiGroup`, `CUiControl`, and `CUiAction`; stored numeric
  * `eN` handles are remapped after `.rig` load and symbolic Contract document ids
